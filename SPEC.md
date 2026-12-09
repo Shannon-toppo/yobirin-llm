@@ -45,7 +45,7 @@ pot ──HTTP──▶ [Proxy 127.0.0.1:8090] ──▶ [ModelManager] ──�
 | `yobirin-manager` | ModelManager（状態機械、アイドルタイマー、読み込みの一本化、異常終了時の再起動） | core, tokio |
 | `yobirin-proxy` | hyper の HTTP サーバー、SSE の中継 | core, hyper, tokio |
 | `yobirin-platform` | Windows API のラッパー（ジョブオブジェクト、プロセス生成、Mutex、自動起動） | windows crate |
-| `yobirin-app`（bin） | トレイ、メニュー、設定画面（egui）、ログ、配線 | すべて |
+| `yobirin-app`（bin） | トレイ（Win32 の Shell_NotifyIconW で直接作る）、メニュー、設定画面（egui）、ログ、配線 | すべて |
 
 将来 vLLM を足すときは、`yobirin-engine-vllm` を追加して `Engine` を実装し、設定の `engine = "vllm"` で選ぶ。vLLM は Windows ではネイティブに動かず、WSL や Docker 経由になる見込み。そのため「プロセスの起動と停止」も `Engine` の責務にし、ModelManager はプロセスの実体を知らない形にする。
 
@@ -195,6 +195,8 @@ repeat_penalty = 1.05
 - **空きポート**：`127.0.0.1:0` に一時的に bind して、OS が割り当てたポート番号を取る。起動に失敗したら、別のポートで 1 回だけやり直す。
 
 ### 3.6 トレイ
+
+（段階 4 で変更：`tray-icon` + `muda` ではなく Win32 の `Shell_NotifyIconW` で直接作る。トレイ通知を出すため。また `yobirin-llm --exit` で、動いているインスタンスに終了を依頼できる）
 
 - 起動時はトレイにだけ常駐し、タスクバーにもコンソールにも何も出さない（`#![windows_subsystem = "windows"]`）。
 - **アイコン**：1 つの絵柄の右下に、状態を表す色の点を重ねる。灰＝未ロード、黄＝ロード中、緑＝待機中、青＝推論中、赤＝異常。ツールチップは状態表示の行と同じ文。

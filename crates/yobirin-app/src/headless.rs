@@ -28,10 +28,7 @@ use crate::{engines::Engines, paths};
 const DEFAULT_TEXT: &str = "会議は来週の月曜日に変更されました。";
 
 pub fn run(args: &[String]) -> i32 {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .init();
+    crate::logging::init_stdout();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
     match rt.block_on(main(args)) {
         Ok(()) => 0,

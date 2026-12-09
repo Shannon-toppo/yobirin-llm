@@ -18,7 +18,7 @@ use tokio::sync::{broadcast, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use yobirin_core::config::{Config, GpuSelector, ModelDef};
 use yobirin_core::engine::{Device, Engine, EngineError, ExitReason, LaunchSpec, RunningInstance};
-use yobirin_core::state::{Command, Event, ModelState};
+use yobirin_core::state::{Command, Event, ModelState, NotifyLevel};
 use yobirin_core::upstream::{Lease, Upstream, UpstreamError};
 
 /// 異常終了がこの回数・この時間内に続いたら Failed にする。
@@ -228,15 +228,15 @@ impl Inner {
         }
     }
 
-    fn notify(&self, title: &str, message: impl Into<String>) {
-        let _ = self.events.send(Event::Notify { title: title.into(), message: message.into() });
+    fn notify(&self, level: NotifyLevel, title: &str, message: impl Into<String>) {
+        let _ = self.events.send(Event::Notify { level, title: title.into(), message: message.into() });
     }
 
     fn fail(&self, reason: String) -> UpstreamError {
         tracing::error!(%reason, "異常状態にします");
         self.st.lock().unwrap().phase = Phase::Failed;
         self.set_state(ModelState::Failed(reason.clone()));
-        self.notify("yobirin-llm：モデルを読み込めません", reason.clone());
+        self.notify(NotifyLevel::Error, "yobirin-llm：モデルを読み込めません", reason.clone());
         UpstreamError::LoadFailed(reason)
     }
 
@@ -341,12 +341,12 @@ impl Inner {
                 st.phase = Phase::Failed;
                 drop(st);
                 inner.set_state(ModelState::Failed(msg.clone()));
-                inner.notify("yobirin-llm：停止しました", msg);
+                inner.notify(NotifyLevel::Error, "yobirin-llm：停止しました", msg);
             } else {
                 st.phase = Phase::Unloaded;
                 drop(st);
                 inner.set_state(ModelState::Unloaded);
-                inner.notify("yobirin-llm", "推論エンジンが異常終了しました。次の依頼で起動し直します");
+                inner.notify(NotifyLevel::Warning, "yobirin-llm", "推論エンジンが異常終了しました。次の依頼で起動し直します");
             }
         });
     }

@@ -50,12 +50,20 @@ pub enum Event {
     /// デバイスの一覧が分かった・変わった
     DevicesChanged(Vec<Device>),
     /// 利用者に知らせたいこと（トレイ通知）
-    Notify { title: String, message: String },
+    Notify { level: NotifyLevel, title: String, message: String },
     /// プロキシが受け付けを始めた／始められなかった
     ProxyListening { port: u16 },
     ProxyFailed { port: u16, reason: String },
     /// 終了処理が終わった
     ShutdownComplete,
+}
+
+/// 通知の重要度
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotifyLevel {
+    Info,
+    Warning,
+    Error,
 }
 
 /// 状態表示の行（例: "● 待機中 — PLaMo 3 Translate / RTX 4070 Ti / →en"）を作る。
