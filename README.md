@@ -174,7 +174,7 @@ target_lang = "{target_code}"
 
 ## ソースからのビルド
 
-Rust 1.93 以降が必要です。
+Rust 1.93 以降と Windows SDK が必要です。Windows SDK の rc.exe で、exe にアイコン（`assets/app.ico`）を埋め込みます。
 
 ```powershell
 cargo build --release

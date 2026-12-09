@@ -18,6 +18,15 @@ pub fn dot_color(state: &ModelState) -> [u8; 3] {
 
 /// size × size の RGBA を描く（4×4 のスーパーサンプリングで縁を滑らかにする）。
 pub fn render(size: u32, dot: [u8; 3]) -> Vec<u8> {
+    render_with(size, Some(dot))
+}
+
+/// 状態の点を付けない、ベルだけの絵（設定画面のウィンドウのアイコン）。
+pub fn render_bell(size: u32) -> Vec<u8> {
+    render_with(size, None)
+}
+
+fn render_with(size: u32, dot: Option<[u8; 3]>) -> Vec<u8> {
     const SS: u32 = 4;
     let mut out = vec![0u8; (size * size * 4) as usize];
     for y in 0..size {
@@ -66,13 +75,15 @@ const BELL_ANCHOR_Y: f32 = 0.45;
 const BELL_AT: (f32, f32) = (0.44, 0.48);
 
 /// 単位正方形の点 p の色。何も無ければ None（透明）。
-fn shade(p: (f32, f32), dot: [u8; 3]) -> Option<[u8; 3]> {
-    let dc = (0.77, 0.77);
-    if dist(p, dc) <= 0.17 {
-        return Some(dot);
-    }
-    if dist(p, dc) <= 0.235 {
-        return Some(WHITE);
+fn shade(p: (f32, f32), dot: Option<[u8; 3]>) -> Option<[u8; 3]> {
+    if let Some(dot) = dot {
+        let dc = (0.77, 0.77);
+        if dist(p, dc) <= 0.17 {
+            return Some(dot);
+        }
+        if dist(p, dc) <= 0.235 {
+            return Some(WHITE);
+        }
     }
     if !in_bell(p) {
         return None;
