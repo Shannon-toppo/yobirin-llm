@@ -3,35 +3,51 @@
 ローカルの翻訳モデル（llama.cpp の `llama-server`）を管理する、Windows のタスクトレイ常駐アプリです。
 [pot](https://github.com/pot-app/pot-desktop) から OpenAI 互換 API として使うことを想定しています。
 
-- 一定時間使わなければモデルを VRAM から下ろし、次の依頼で自動的に読み込み直します（読み込み中の依頼は待たせるだけで、エラーにしません）。
-- マルチ GPU 環境では、使う GPU を選べます（選んだ GPU 以外には載せません）。
-- モデルごとに依頼を補正します（PLaMo 3 Translate には `target_lang` と停止トークンを付け、pot の指示文を取り除くなど）。
-- ストリーミング（SSE）をそのまま中継します。
+- **使わない時間が続いたら VRAM から下ろし**、次の依頼で自動的に読み込み直します。読み込み中の依頼はエラーにせず、待たせるだけです。
+- **マルチ GPU 環境では、使う GPU を選べます**。選んだ GPU 以外には載せません（nvidia-smi で確認できます）。
+- **モデルごとに依頼を補正します**。PLaMo 3 Translate なら `target_lang` と停止トークンを付け、pot の指示文やシステムプロンプトを取り除きます。
+- **ストリーミング（SSE）をそのまま中継します**。
+- 起動するとタスクトレイにだけ常駐し、タスクバーにもコンソールにも何も出しません。常駐時のメモリは約 23 MB です。
+- アプリが落ちても、llama-server は OS が一緒に終了させます（ジョブオブジェクト）。
 
-> この README は作成中です（段階 5 の時点の下書き）。
+```
+pot ─▶ yobirin-llm（127.0.0.1:8090）─▶ llama-server（127.0.0.1:空きポート、必要なときだけ起動）
+```
+
+## 実測（RTX 4070 Ti、pot と同じ形の依頼、モデルを読み込み済みの状態）
+
+| 文章 | Ollama + Hy-MT2 1.8B Q8 | yobirin-llm + PLaMo 3 Translate 2B Q4_K_M |
+|---|---|---|
+| 短文（日本語 → 英語） | 約 80 ms | 約 65 ms |
+| 中くらい（英語 → 日本語、約 300 文字） | 約 655 ms | 約 275 ms |
+| 中くらい（日本語 → 英語、約 120 文字） | 約 460 ms | 約 265 ms |
+
+アンロード後の最初の依頼は、llama.cpp とモデルが OS のキャッシュに載っていれば約 1.8 秒です。キャッシュに載っていないと、置き場所のディスクの速さで決まります（USB 接続の HDD では約 14 秒）。[置き場所について](#置き場所について)も参照してください。
 
 ## 必要なもの
 
 | もの | 備考 |
 |---|---|
-| Windows 10 / 11 | |
-| llama.cpp の `llama-server`（**新しいビルド**） | PLaMo 3 には b13083 以降で動作を確認（b8826 は非対応）。NVIDIA GPU なら CUDA 版を推奨 |
-| NVIDIA ドライバ | CUDA 12.4 版の llama.cpp を使う場合 |
+| Windows 10 / 11（64 ビット） | |
+| llama.cpp の `llama-server` の**新しいビルド** | PLaMo 3 は b13083 で動作を確認しました（b8826 は非対応）。NVIDIA GPU なら CUDA 版を推奨します |
+| NVIDIA ドライバ | CUDA 12.4 版の llama.cpp を使う場合。ドライバが対応する CUDA の版は `nvidia-smi` の右上で分かります |
 | 翻訳モデル（GGUF） | 例：PLaMo 3 Translate 2B Q4_K_M（約 1.8 GB） |
 
-**置き場所について**：llama.cpp（CUDA 版は DLL が約 1.3 GB）とモデルは、**SSD に置くことを強く勧めます**。
-USB 接続の HDD に置いたところ、OS のキャッシュから外れた後の最初の読み込みに 12〜15 秒かかりました（SSD かキャッシュに載っていれば約 2 秒）。
+### 置き場所について
+llama.cpp（CUDA 版は DLL だけで約 1.3 GB）とモデルは、**SSD に置くことを強く勧めます**。
+アンロードした後の読み込みでは、毎回これらのファイルを読みます。HDD に置くと、OS のキャッシュから外れた後の読み込みが遅くなります。
 
 ## インストール
 
-1. llama.cpp の Windows 用 CUDA 版を [Releases](https://github.com/ggml-org/llama.cpp/releases) から取得し、同じフォルダに展開します。
+1. **llama.cpp を用意します。** [Releases](https://github.com/ggml-org/llama.cpp/releases) から Windows 用の CUDA 版を取得し、同じフォルダに展開します。
    - `llama-<tag>-bin-win-cuda-12.4-x64.zip`（本体）
    - `cudart-llama-bin-win-cuda-12.4-x64.zip`（CUDA の DLL）
-2. モデルを取得します。
-   - PLaMo 3 Translate 2B：[pfnet/plamo-3-translate-2b-GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) の `plamo-3-translate-2b-Q4_K_M.gguf`（2026-11-08 より前に取得したものは取り直してください）
-   - Hy-MT2 1.8B を Ollama で使っていた場合は、Ollama のデータ（`%USERPROFILE%\.ollama\models\blobs\sha256-…`）がそのまま GGUF なので、コピーして使えます。
-3. `yobirin-llm.exe` を起動します。初回起動時に `%APPDATA%\yobirin-llm\config.toml` が作られます。
-   `llama_server_path` と、各モデルの `path` を自分の環境に合わせて直してください。
+2. **モデルを用意します。**
+   - PLaMo 3 Translate 2B：[pfnet/plamo-3-translate-2b-GGUF](https://huggingface.co/pfnet/plamo-3-translate-2b-GGUF) の `plamo-3-translate-2b-Q4_K_M.gguf`。2026-11-08 より前に取得したものは取り直してください。
+   - Hy-MT2 1.8B を Ollama で使っていた場合：Ollama のデータ（`%USERPROFILE%\.ollama\models\blobs\sha256-…`）がそのまま GGUF なので、コピーして使えます。どのファイルかは `ollama show --modelfile <モデル名>` の `FROM` の行で分かります。
+3. **`yobirin-llm.exe` を起動します。** 初回は `%APPDATA%\yobirin-llm\config.toml` が作られ、トレイに通知が出ます。
+4. **トレイのアイコンを右クリックし、「設定…」を開きます。** 「llama-server.exe」と「モデルファイル」を、自分の環境に合わせて指定して「保存」します。
+5. **必要なら、メニューの「Windows起動時に開始」にチェックを入れます。**
 
 ## pot の設定
 
@@ -40,7 +56,7 @@ pot の「設定 → サービス設定 → 翻訳」で **OpenAI** を追加し
 | 項目 | 設定値 | 備考 |
 |---|---|---|
 | サービス | OpenAI | Azure ではない方 |
-| リクエストパス | `http://127.0.0.1:8090/v1/chat/completions` | ポートは config.toml の `port` |
+| リクエストパス | `http://127.0.0.1:8090/v1/chat/completions` | ポートは設定画面の「ポート」 |
 | API キー | 何でもよい（例：`local`） | 使いません |
 | モデル | 何でもよい（例：`yobirin`） | 使いません。使うモデルは本アプリの設定で決めます |
 | ストリーミング | オン・オフどちらでも可 | |
@@ -50,55 +66,120 @@ pot の「設定 → サービス設定 → 翻訳」で **OpenAI** を追加し
 追加したら、翻訳サービスの一覧で使う順番に並べてください。
 
 ### 翻訳先の言語
-翻訳先は本アプリの設定（`target`）で決めます。
+翻訳先は、本アプリの設定画面の「翻訳先」で決めます。
 
 | 設定 | 動き |
 |---|---|
-| `auto`（初期値） | 日本語の文章は英語へ、それ以外は日本語へ |
-| `ja` / `en` | 常にその言語へ |
-| `pot` | pot の翻訳ウィンドウで選んだ言語に従う（上の推奨プロンプトにしておく必要があります） |
+| `auto`（初期値） | 日本語の文章は英語へ、それ以外は日本語へ訳します |
+| `ja` / `en` | 常にその言語へ訳します |
+| `potに従う` | pot の翻訳ウィンドウで選んだ言語に従います（上の推奨プロンプトにしておく必要があります） |
 
 ## トレイのメニュー
 
-起動するとタスクトレイにだけ常駐します（タスクバーにもコンソールにも何も出ません）。アイコンを右クリック（または左クリック）するとメニューが開きます。
+アイコンを右クリック（または左クリック）するとメニューが開きます。
 
 | 項目 | 内容 |
 |---|---|
-| 状態の行 | `● 待機中 — PLaMo 3 Translate 2B / RTX 4070 Ti` のように、状態・モデル・GPU を表示（翻訳先が auto 以外なら `/ →en` も） |
-| GPU ▸ | 使う GPU を選ぶ（推論中の依頼が終わってから切り替え、次の依頼で読み込み直す） |
-| アンロードまで ▸ | 常駐／1 分／5 分／15 分／60 分（config.toml で好きな秒数にもできる） |
-| 今すぐアンロード | VRAM からすぐに下ろす |
-| 再試行 | 異常で止まっているときだけ表示 |
+| 状態の行 | `● 待機中 — PLaMo 3 Translate 2B / RTX 4070 Ti` のように、状態・モデル・GPU を表示します（翻訳先が auto 以外なら `/ →en` も） |
+| GPU ▸ | 使う GPU を選びます（推論中の依頼が終わってから切り替え、次の依頼で読み込み直します） |
+| アンロードまで ▸ | 常駐／1 分／5 分／15 分／60 分（設定画面で好きな時間にもできます） |
+| 今すぐアンロード | VRAM からすぐに下ろします |
+| 再試行 | 異常で止まっているときだけ表示されます |
 | Windows起動時に開始 | 自動起動のオン・オフ |
-| ログを開く | ログのフォルダ（`%LOCALAPPDATA%\yobirin-llm\logs`）を開く |
-| 設定… | 設定画面を開く（保存すると数秒で反映） |
-| 終了 | llama-server を止めてから終了する |
+| ログを開く | ログのフォルダ（`%LOCALAPPDATA%\yobirin-llm\logs`）を開きます |
+| 設定… | 設定画面を開きます |
+| 終了 | llama-server を止めてから終了します |
 
-アイコンの右下の点の色で状態が分かります：灰＝未ロード、黄＝ロード中、緑＝待機中、青＝推論中、赤＝異常。
-
-### 設定画面
-
-使うモデルとモデルファイル、コンテキスト長、翻訳先、GPU、アンロードまでの時間、llama-server.exe の場所、ポート、読み込みのタイムアウト、自動起動を変えられます。
-モデルごとのプロファイル（依頼の補正の仕方）は、「config.toml を開く」から直接編集します。
-
-| 変えた項目 | 反映のされ方 |
-|---|---|
-| 翻訳先、アンロードまでの時間、プロファイル | すぐに反映 |
-| モデル、モデルファイル、GPU、コンテキスト長、llama-server.exe | 処理中の翻訳が終わってから止め、次の依頼で読み込み直す |
-| ポート | プロキシだけを起動し直す（pot のリクエストパスも直してください） |
+アイコンの右下の点の色で状態が分かります：**灰**＝未ロード、**黄**＝ロード中、**緑**＝待機中、**青**＝推論中、**赤**＝異常。
 
 コマンドラインから終了させるには `yobirin-llm.exe --exit` を実行します。
 
-## 仕組み
+## 設定画面
 
+使うモデルとモデルファイル、コンテキスト長、翻訳先、GPU、アンロードまでの時間、llama-server.exe の場所、ポート、読み込みのタイムアウト、自動起動を変えられます。
+
+| 変えた項目 | 反映のされ方 |
+|---|---|
+| 翻訳先、アンロードまでの時間、プロファイル | すぐに反映されます |
+| モデル、モデルファイル、GPU、コンテキスト長、llama-server.exe | 処理中の翻訳が終わってから止め、次の依頼で読み込み直します |
+| ポート | プロキシだけを起動し直します（pot のリクエストパスも直してください） |
+
+設定画面は別のプロセスとして開くので、閉じればメモリはすべて解放されます。
+
+## config.toml
+
+設定は `%APPDATA%\yobirin-llm\config.toml` に保存されます。設定画面の「config.toml を開く」から直接編集でき、保存すると数秒で反映されます。
+書式が壊れていた場合は、通知を出して、それまでの設定で動き続けます。
+
+```toml
+port = 8090                 # pot から受けるポート（127.0.0.1 だけで受けます）
+active_model = "plamo-3-translate-2b"
+target = "auto"             # pot | auto | ja | en
+idle_timeout_sec = 300      # 最後の応答からアンロードまでの秒数。0 なら常駐
+gpu = { name = "NVIDIA GeForce RTX 4070 Ti" }   # 省略すると最初の GPU
+llama_server_path = 'C:\tools\llama-cuda\llama-server.exe'   # 空なら PATH から探す
+load_timeout_sec = 120
+log_bodies = false          # true にすると、翻訳する文章と結果もログに残します
+
+[[models]]
+id = "plamo-3-translate-2b"
+name = "PLaMo 3 Translate 2B"
+engine = "llamacpp"
+path = 'C:\models\plamo-3-translate-2b-Q4_K_M.gguf'
+ctx_size = 4096
+extra_args = ["--jinja", "--no-prefill-assistant"]   # llama-server に渡す追加の引数
+
+[models.profile]            # 依頼の補正の仕方
+system = ""                 # 空なら system メッセージを付けない
+user_template = "{text}"    # 使える変数: {text} {target_code} {target_name}
+native_auto = true          # auto をモデルに任せられるか（false なら文字の種類で ja / en を決める）
+drop_params = ["top_p", "frequency_penalty", "presence_penalty"]   # 受けた依頼から消すキー
+[models.profile.params]     # 上書きするパラメータ
+temperature = 0
+stop = ["<|plamo:tag|>", "<|plamo:bos|>"]
+[models.profile.chat_template_kwargs]
+target_lang = "{target_code}"
 ```
-pot ─▶ yobirin-llm（127.0.0.1:8090）─▶ llama-server（127.0.0.1:空きポート、必要なときだけ起動）
+
+初期設定には、PLaMo 3 Translate 2B と Hy-MT2 1.8B のプロファイルが入っています。
+設定画面やトレイのメニューから保存すると、config.toml は書き直されます（手で書いたコメントは消えます）。
+
+## トラブルシューティング
+
+| 症状 | 確認すること |
+|---|---|
+| アイコンが赤く、「ポートを使えません」と出る | ほかのプログラムが 8090 番を使っています。設定画面でポートを変え、pot のリクエストパスも直してください |
+| 「モデルを読み込めません」と出る | 設定画面で、モデルファイルと llama-server.exe に「ファイルがあります」と表示されるか確認してください。`unknown tokenizer: 'plamo3'` は llama.cpp が古いときのエラーです（ログの `llama-server-YYYYMMDD.log` に出ます） |
+| 「設定した GPU が見つかりません」と出る | GPU の構成が変わりました。メニューの「GPU」で選び直してください |
+| 異常終了が続いて止まった | 60 秒以内に 3 回落ちると、自動の再起動を止めます。原因をログで確かめてから、メニューの「再試行」を押してください |
+| アンロード後の最初の翻訳が遅い | llama.cpp とモデルを SSD に置いてください（[置き場所について](#置き場所について)） |
+| pot でストリーミングが動かない | pot のバージョンが新しく、オリジンが変わった可能性があります。ログを確認してください（許可しているのは Tauri のオリジンだけです） |
+
+ログは `%LOCALAPPDATA%\yobirin-llm\logs` にあり、7 日より古いものは自動で消えます。翻訳する文章は、初期設定ではログに残しません。
+
+## ソースからのビルド
+
+Rust 1.93 以降が必要です。
+
+```powershell
+cargo build --release
 ```
 
-詳しくは [SPEC.md](SPEC.md)（仕様）と [PLAN.md](PLAN.md)（実装の段階）を参照してください。
+`target\release\yobirin-llm.exe` ができます（単体の exe で、約 9 MB）。
 
-## 確認用の headless モード（開発者向け）
+| crate | 役割 |
+|---|---|
+| `yobirin-core` | 設定、プロファイル、依頼の補正、各 trait の定義（OS にも非同期ランタイムにも依存しない） |
+| `yobirin-engine-llamacpp` | 推論エンジンの llama.cpp 実装 |
+| `yobirin-manager` | モデルの読み込み・アンロード・異常時の扱い |
+| `yobirin-proxy` | OpenAI 互換のプロキシ |
+| `yobirin-platform` | Windows 固有の処理（ジョブオブジェクトなど） |
+| `yobirin-app` | トレイ、設定画面、配線 |
 
+推論エンジンは `Engine` trait の向こう側にあるので、vLLM などを足すときは crate を 1 つ追加し、`crates/yobirin-app/src/engines.rs` に 1 行足します。
+詳しくは [SPEC.md](SPEC.md)（仕様）、[PLAN.md](PLAN.md)（実装の段階）、[docs/](docs/)（各段階の確認結果）を参照してください。
+
+### 確認用の headless モード
 トレイを出さずに、ログを標準出力に出して動かせます。
 
 ```powershell
