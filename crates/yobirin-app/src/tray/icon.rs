@@ -1,6 +1,7 @@
 //! トレイのアイコンをプログラムで描く（画像ファイルを持たない）。
 //!
-//! 絵柄：紺の角丸の四角に白い 2 本の線（文書）。右下に状態の色の点（白い縁取り）。
+//! 絵柄：金色のベル（呼び鈴。yobirin にちなむ）を濃い茶色で縁取ったもの。地は透明。
+//! 右下に状態の色の点（白い縁取り）。
 
 use yobirin_core::state::ModelState;
 
@@ -18,8 +19,6 @@ pub fn dot_color(state: &ModelState) -> [u8; 3] {
 /// size × size の RGBA を描く（4×4 のスーパーサンプリングで縁を滑らかにする）。
 pub fn render(size: u32, dot: [u8; 3]) -> Vec<u8> {
     const SS: u32 = 4;
-    let bg = [0x2F, 0x4A, 0x7A];
-    let white = [0xFF, 0xFF, 0xFF];
     let mut out = vec![0u8; (size * size * 4) as usize];
     for y in 0..size {
         for x in 0..size {
@@ -30,7 +29,7 @@ pub fn render(size: u32, dot: [u8; 3]) -> Vec<u8> {
                         (x as f32 + (sx as f32 + 0.5) / SS as f32) / size as f32,
                         (y as f32 + (sy as f32 + 0.5) / SS as f32) / size as f32,
                     );
-                    if let Some(c) = shade(p, bg, white, dot) {
+                    if let Some(c) = shade(p, dot) {
                         acc[0] += c[0] as f32;
                         acc[1] += c[1] as f32;
                         acc[2] += c[2] as f32;
@@ -52,22 +51,55 @@ pub fn render(size: u32, dot: [u8; 3]) -> Vec<u8> {
     out
 }
 
+const GOLD: [u8; 3] = [0xE8, 0xB0, 0x30];
+const INK: [u8; 3] = [0x3A, 0x2A, 0x10];
+const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
+
+// ベルの寸法（単位正方形の中の位置）
+const BELL_CX: f32 = 0.43;
+const BELL_TOP: f32 = 0.12;
+const BELL_RIM: f32 = 0.66;
+const OUTLINE: f32 = 0.05;
+
 /// 単位正方形の点 p の色。何も無ければ None（透明）。
-fn shade(p: (f32, f32), bg: [u8; 3], white: [u8; 3], dot: [u8; 3]) -> Option<[u8; 3]> {
-    let dc = (0.74, 0.74);
-    if dist(p, dc) <= 0.21 {
+fn shade(p: (f32, f32), dot: [u8; 3]) -> Option<[u8; 3]> {
+    let dc = (0.77, 0.77);
+    if dist(p, dc) <= 0.17 {
         return Some(dot);
     }
-    if dist(p, dc) <= 0.28 {
-        return Some(white);
+    if dist(p, dc) <= 0.235 {
+        return Some(WHITE);
     }
-    if rounded_rect(p, (0.06, 0.06), (0.94, 0.94), 0.2) {
-        if rounded_rect(p, (0.22, 0.27), (0.70, 0.38), 0.055) || rounded_rect(p, (0.22, 0.47), (0.52, 0.58), 0.055) {
-            return Some(white);
+    if !in_bell(p) {
+        return None;
+    }
+    // 外側から OUTLINE だけ内側は縁取り
+    let o = OUTLINE;
+    let d = o * 0.7;
+    let around = [(o, 0.0), (-o, 0.0), (0.0, o), (0.0, -o), (d, d), (-d, d), (d, -d), (-d, -d)];
+    if around.iter().any(|&(ax, ay)| !in_bell((p.0 + ax, p.1 + ay))) {
+        return Some(INK);
+    }
+    Some(GOLD)
+}
+
+/// ベルの形：丸い頭、下に向かって広がる胴、縁、舌、頭の輪。
+fn in_bell(p: (f32, f32)) -> bool {
+    let (x, y) = p;
+    let t = (y - BELL_TOP) / (BELL_RIM - BELL_TOP);
+    if (0.0..=1.0).contains(&t) {
+        let mut half = 0.15 + 0.05 * t + 0.13 * t.powi(4); // 胴
+        let r = 0.17; // 頭の丸み
+        if y < BELL_TOP + r {
+            half = half.min((r * r - (BELL_TOP + r - y).powi(2)).max(0.0).sqrt() * 0.95);
         }
-        return Some(bg);
+        if (x - BELL_CX).abs() <= half {
+            return true;
+        }
     }
-    None
+    rounded_rect(p, (BELL_CX - 0.34, BELL_RIM - 0.03), (BELL_CX + 0.34, BELL_RIM + 0.05), 0.04) // 縁
+        || dist(p, (BELL_CX, BELL_RIM + 0.10)) <= 0.065 // 舌
+        || dist(p, (BELL_CX, BELL_TOP - 0.025)) <= 0.05 // 頭の輪
 }
 
 fn dist(a: (f32, f32), b: (f32, f32)) -> f32 {
@@ -123,13 +155,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn corners_are_transparent_and_dot_has_state_color() {
+    fn corners_are_transparent_bell_is_gold_and_dot_has_state_color() {
         let s = 32;
         let img = render(s, dot_color(&ModelState::Ready));
         let px = |x: u32, y: u32| &img[((y * s + x) * 4) as usize..((y * s + x) * 4 + 4) as usize];
         assert_eq!(px(0, 0)[3], 0, "角は透明");
-        assert_eq!(&px(24, 24)[..3], &[0x34, 0xA8, 0x53], "右下の点は緑");
-        assert_eq!(px(24, 24)[3], 255);
-        assert_eq!(&px(4, 16)[..3], &[0x2F, 0x4A, 0x7A], "左側は紺");
+        assert_eq!(px(31, 0)[3], 0, "右上も透明");
+        assert_eq!(&px(25, 25)[..3], &[0x34, 0xA8, 0x53], "右下の点は緑");
+        assert_eq!(px(25, 25)[3], 255);
+        assert_eq!(&px(13, 12)[..3], &GOLD, "ベルの胴は金色");
+        assert_eq!(&px(13, 3)[..3], &INK, "頭の輪は縁取りの色");
     }
 }
