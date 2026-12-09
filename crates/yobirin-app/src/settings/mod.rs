@@ -39,7 +39,7 @@ pub fn run(config_path: PathBuf, log_dir: PathBuf) -> i32 {
             .with_title(TITLE)
             .with_inner_size([600.0, 700.0])
             .with_min_inner_size([480.0, 480.0]),
-        // OpenGL（glow）だと、描画する GPU と画面がつながっている GPU が違うときに真っ白になった（段階 5）。
+        // OpenGL（glow）だと、この PC（GPU が 3 つ）ではウィンドウが真っ白になった。原因は未確認（段階 5）。
         // wgpu（DirectX 12）なら、別の GPU の画面への表示も OS が受け持つ。
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
