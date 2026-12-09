@@ -3,6 +3,10 @@ name = "yobirin-platform"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Windows 固有の処理（ジョブオブジェクト、プロセス生成、空きポート）"
 
 [dependencies]
+tokio.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

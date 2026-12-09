@@ -3,7 +3,12 @@ name = "yobirin-engine-llamacpp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Engine trait の llama.cpp（llama-server）実装"
 
 [dependencies]
 yobirin-core.workspace = true
-
+yobirin-platform.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+tracing.workspace = true

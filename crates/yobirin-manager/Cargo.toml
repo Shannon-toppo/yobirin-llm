@@ -3,7 +3,13 @@ name = "yobirin-manager"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "ModelManager：状態機械、アイドルタイマー、読み込みの一本化、異常終了時の扱い"
 
 [dependencies]
 yobirin-core.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
