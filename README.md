@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon-512.png" alt="" width="128"></p>
+
 # yobirin-llm
 
 ローカルの翻訳モデル（llama.cpp の `llama-server`）を管理する、Windows のタスクトレイ常駐アプリです。

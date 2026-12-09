@@ -63,7 +63,7 @@ const OUTLINE: f32 = 0.05;
 // ベルを BELL_SCALE 倍にし、拡大前の (BELL_CX, BELL_ANCHOR_Y) を BELL_AT に置く
 const BELL_SCALE: f32 = 1.18;
 const BELL_ANCHOR_Y: f32 = 0.45;
-const BELL_AT: (f32, f32) = (0.44, 0.47);
+const BELL_AT: (f32, f32) = (0.44, 0.48);
 
 /// 単位正方形の点 p の色。何も無ければ None（透明）。
 fn shade(p: (f32, f32), dot: [u8; 3]) -> Option<[u8; 3]> {
@@ -95,9 +95,10 @@ fn in_bell(p: (f32, f32)) -> bool {
     let t = (y - BELL_TOP) / (BELL_RIM - BELL_TOP);
     if (0.0..=1.0).contains(&t) {
         let mut half = 0.15 + 0.05 * t + 0.13 * t.powi(4); // 胴
-        let r = 0.17; // 頭の丸み
-        if y < BELL_TOP + r {
-            half = half.min((r * r - (BELL_TOP + r - y).powi(2)).max(0.0).sqrt() * 0.95);
+        // 頭：上から 0.17 までを丸める。つなぎ目で幅も傾きも胴とそろうので、角ができない。
+        let dome = 0.17 / (BELL_RIM - BELL_TOP);
+        if t < dome {
+            half *= (1.0 - (1.0 - t / dome).powi(2)).max(0.0).sqrt();
         }
         if (x - BELL_CX).abs() <= half {
             return true;
