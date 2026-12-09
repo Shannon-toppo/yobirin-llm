@@ -51,15 +51,19 @@ pub fn render(size: u32, dot: [u8; 3]) -> Vec<u8> {
     out
 }
 
-const GOLD: [u8; 3] = [0xE8, 0xB0, 0x30];
+const GOLD: [u8; 3] = [0xC8, 0x92, 0x22];
 const INK: [u8; 3] = [0x3A, 0x2A, 0x10];
 const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
 
-// ベルの寸法（単位正方形の中の位置）
+// ベルの寸法（拡大する前の、単位正方形の中の位置）
 const BELL_CX: f32 = 0.43;
 const BELL_TOP: f32 = 0.12;
 const BELL_RIM: f32 = 0.66;
 const OUTLINE: f32 = 0.05;
+// ベルを BELL_SCALE 倍にし、拡大前の (BELL_CX, BELL_ANCHOR_Y) を BELL_AT に置く
+const BELL_SCALE: f32 = 1.18;
+const BELL_ANCHOR_Y: f32 = 0.45;
+const BELL_AT: (f32, f32) = (0.44, 0.47);
 
 /// 単位正方形の点 p の色。何も無ければ None（透明）。
 fn shade(p: (f32, f32), dot: [u8; 3]) -> Option<[u8; 3]> {
@@ -85,6 +89,8 @@ fn shade(p: (f32, f32), dot: [u8; 3]) -> Option<[u8; 3]> {
 
 /// ベルの形：丸い頭、下に向かって広がる胴、縁、舌、頭の輪。
 fn in_bell(p: (f32, f32)) -> bool {
+    // 拡大前の座標に戻して判定する
+    let p = (BELL_CX + (p.0 - BELL_AT.0) / BELL_SCALE, BELL_ANCHOR_Y + (p.1 - BELL_AT.1) / BELL_SCALE);
     let (x, y) = p;
     let t = (y - BELL_TOP) / (BELL_RIM - BELL_TOP);
     if (0.0..=1.0).contains(&t) {
@@ -164,6 +170,6 @@ mod tests {
         assert_eq!(&px(25, 25)[..3], &[0x34, 0xA8, 0x53], "右下の点は緑");
         assert_eq!(px(25, 25)[3], 255);
         assert_eq!(&px(13, 12)[..3], &GOLD, "ベルの胴は金色");
-        assert_eq!(&px(13, 3)[..3], &INK, "頭の輪は縁取りの色");
+        assert_eq!(&px(14, 2)[..3], &INK, "頭の輪は縁取りの色");
     }
 }
