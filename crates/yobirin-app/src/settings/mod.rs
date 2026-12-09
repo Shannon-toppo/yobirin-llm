@@ -96,7 +96,10 @@ fn setup_fonts(ctx: &egui::Context) {
     let candidates = [r"C:\Windows\Fonts\YuGothM.ttc", r"C:\Windows\Fonts\meiryo.ttc", r"C:\Windows\Fonts\msgothic.ttc"];
     let Some(bytes) = candidates.iter().find_map(|p| std::fs::read(p).ok()) else { return };
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("jp".into(), Arc::new(egui::FontData::from_owned(bytes)));
+    // 游ゴシックなどは下側の余白が大きく、そのままだとボタンや入力欄の中で字が約 3.5 px（文字の大きさの約 1/4）
+    // 上に寄る。字を文字の大きさに比例して下げ、上下の余白をそろえる。
+    let tweak = egui::FontTweak { y_offset_factor: 0.26, ..Default::default() };
+    fonts.font_data.insert("jp".into(), Arc::new(egui::FontData::from_owned(bytes).tweak(tweak)));
     if let Some(f) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
         f.insert(0, "jp".into());
     }
