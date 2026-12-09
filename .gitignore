@@ -1,0 +1,14 @@
+# ビルド成果物
+/target/
+
+# モデルファイルとダウンロードしたツール（大きいので管理しない）
+/models/
+/tools/
+*.gguf
+
+# エディタ・OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+

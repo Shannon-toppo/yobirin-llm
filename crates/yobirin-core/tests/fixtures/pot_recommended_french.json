@@ -1,0 +1,1 @@
+{"temperature":0.1,"top_p":0.99,"frequency_penalty":0,"presence_penalty":0,"stream":false,"messages":[{"role":"system","content":"French"},{"role":"user","content":"会議は来週の月曜日に変更されました。"}],"model":"yobirin"}

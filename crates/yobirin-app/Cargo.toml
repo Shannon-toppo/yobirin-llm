@@ -1,0 +1,13 @@
+[package]
+name = "yobirin-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "yobirin-llm"
+path = "src/main.rs"
+
+[dependencies]
+yobirin-core.workspace = true
+

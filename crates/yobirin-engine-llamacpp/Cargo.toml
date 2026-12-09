@@ -1,0 +1,9 @@
+[package]
+name = "yobirin-engine-llamacpp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+yobirin-core.workspace = true
+
