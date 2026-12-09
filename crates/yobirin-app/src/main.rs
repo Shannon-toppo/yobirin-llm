@@ -8,6 +8,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod crash;
 mod engines;
 mod headless;
 mod logging;
@@ -28,6 +29,7 @@ fn main() {
     if args.iter().any(|a| a == "--settings") {
         let config_path = opt(&args, "--config").map(Into::into).unwrap_or_else(paths::default_config_path);
         logging::init_file(&paths::log_dir());
+        crash::install(&paths::log_dir(), "設定画面");
         std::process::exit(settings::run(config_path, paths::log_dir()));
     }
     if args.iter().any(|a| a == "--exit") {
@@ -62,8 +64,14 @@ fn run_tray(args: &[String]) -> i32 {
 
     let log_dir = paths::log_dir();
     logging::init_file(&log_dir);
+    crash::install(&log_dir, "トレイ");
     let config_path = opt(args, "--config").map(Into::into).unwrap_or_else(paths::default_config_path);
     tracing::info!(version = env!("CARGO_PKG_VERSION"), config = %config_path.display(), "起動します");
+    let marker = crash::RunMarker::begin(&log_dir);
+    #[cfg(debug_assertions)]
+    if let Some(kind) = opt(args, "--crash-test") {
+        crash::crash_for_test(kind);
+    }
 
     let (config, startup_notice) = if config_path.exists() {
         match Config::load(&config_path) {
@@ -90,6 +98,7 @@ fn run_tray(args: &[String]) -> i32 {
     };
 
     let code = tray::run(tray::TrayArgs { config, config_path, log_dir, startup_notice });
+    marker.finish();
     tracing::info!("終了しました");
     code
 }
