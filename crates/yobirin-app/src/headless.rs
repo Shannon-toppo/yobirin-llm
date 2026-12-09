@@ -11,6 +11,7 @@
 //! - `w:N`         N 秒待つ
 //! - `s`           状態と llama-server のプロセスを表示
 //! - `gpu:名前`    GPU を切り替える（設定を反映）
+//! - `serve` / `serve:N`  プロキシを起動して Ctrl+C まで（N 秒まで）受け付ける
 //! - `hold`        終了せずに待ち続ける（強制終了の確認用）
 //! - `q`           終了処理をして終わる
 
@@ -94,6 +95,7 @@ async fn main(args: &[String]) -> Result<(), String> {
                 c.gpu = arg.map(|n| GpuSelector { name: n.to_string(), index: 0 });
                 m.command(Command::ApplyConfig(Box::new(c)));
             }
+            "serve" => serve(&m, arg.and_then(|a| a.parse().ok())).await?,
             "hold" => {
                 println!("  終了せずに待ちます（pid {}）", std::process::id());
                 std::future::pending::<()>().await;
@@ -107,6 +109,31 @@ async fn main(args: &[String]) -> Result<(), String> {
         }
     }
     m.shutdown().await;
+    Ok(())
+}
+
+/// プロキシを起動して、Ctrl+C（または指定の秒数）まで受け付ける。
+async fn serve(m: &ModelManager, secs: Option<u64>) -> Result<(), String> {
+    let port = m.config().port;
+    let listener = yobirin_proxy::bind(port)
+        .await
+        .map_err(|e| format!("127.0.0.1:{port} で待ち受けられません（別のプログラムが使っている可能性があります）: {e}"))?;
+    let (mc, ms) = (m.clone(), m.clone());
+    let deps = yobirin_proxy::ProxyDeps {
+        upstream: Arc::new(m.clone()),
+        config: Arc::new(move || mc.config()),
+        state: Arc::new(move || ms.state()),
+    };
+    println!("  http://127.0.0.1:{port}/v1/chat/completions で受け付けます（Ctrl+C で終了）");
+    let stop = async move {
+        match secs {
+            Some(s) => tokio::time::sleep(Duration::from_secs(s)).await,
+            None => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    };
+    yobirin_proxy::serve(listener, deps, stop).await;
     Ok(())
 }
 
