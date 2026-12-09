@@ -14,10 +14,10 @@ use tokio::sync::mpsc::UnboundedSender;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use yobirin_core::config::{Config, GpuSelector, TargetSetting};
+use yobirin_core::config::{Config, GpuSelector, TargetSetting, ThemeSetting};
 use yobirin_core::engine::Device;
 use yobirin_core::state::{status_line, ModelState, NotifyLevel};
-use yobirin_platform::{autostart, wide};
+use yobirin_platform::{autostart, menu_theme, wide};
 
 use crate::ui::{UiCommand, UiSink, UiUpdate, Waker};
 
@@ -148,6 +148,7 @@ pub fn run(args: TrayArgs) -> i32 {
             PostMessageW(hwnd_addr as HWND, WM_WAKE, 0, 0);
         });
         let cmd = crate::service::spawn(args.config_path.clone(), args.config.clone(), args.log_dir.clone(), UiSink::new(tx, waker));
+        apply_menu_theme(args.config.theme);
 
         let tray = Tray {
             hwnd,
@@ -216,6 +217,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 }
             });
             0
+        }
+        WM_SETTINGCHANGE => {
+            // Windows の明るさ（アプリ モード）が変わった：「システム設定」なら、メニューの見た目を合わせ直す
+            TRAY.with(|t| {
+                if let Some(tray) = t.borrow().as_ref()
+                    && tray.snap.config.theme == ThemeSetting::System
+                {
+                    apply_menu_theme(ThemeSetting::System);
+                }
+            });
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_TIMER if wparam == TIMER_EXIT => {
             // 終了処理が時間内に終わらなかった（ジョブオブジェクトがあるので、llama-server は OS が止める）
@@ -329,6 +341,9 @@ impl Tray {
                     changed = true;
                 }
                 UiUpdate::Config(c) => {
+                    if c.theme != self.snap.config.theme {
+                        apply_menu_theme(c.theme);
+                    }
                     self.snap.config = c;
                     changed = true;
                 }
@@ -366,6 +381,29 @@ impl Tray {
         status_line(&self.snap.state, model, self.gpu_label().as_deref(), target)
     }
 
+    /// メニューの先頭に出す状態の行。1 行にまとめるとメニューの幅が広がるので、項目ごとに分ける。
+    fn status_rows(&self) -> Vec<String> {
+        if self.snap.exiting {
+            return vec!["● 終了中…".into()];
+        }
+        if self.snap.proxy_error.is_some() {
+            return vec!["● 異常".into(), format!("ポート {} を使えません", self.snap.config.port)];
+        }
+        let cfg = &self.snap.config;
+        let mut rows = vec![format!("● {}", self.snap.state.label())];
+        if let ModelState::Failed(reason) = &self.snap.state {
+            rows.extend(wrap(reason, STATUS_WRAP));
+        }
+        rows.push(cfg.active_model().map(|m| m.name.clone()).unwrap_or_else(|| cfg.active_model.clone()));
+        if let Some(g) = self.gpu_label() {
+            rows.push(g);
+        }
+        if cfg.target != TargetSetting::Auto {
+            rows.push(format!("翻訳先：{}", cfg.target.label()));
+        }
+        rows
+    }
+
     fn tooltip(&self) -> String {
         // ツールチップは 127 文字まで
         let s = format!("yobirin-llm\n{}", self.status().trim_start_matches("● "));
@@ -376,7 +414,9 @@ impl Tray {
     fn build_menu(&self) -> (HMENU, Vec<GpuSelector>) {
         unsafe {
             let m = CreatePopupMenu();
-            append(m, MF_STRING | MF_GRAYED, ID_STATUS, &self.status());
+            for row in self.status_rows() {
+                append(m, MF_STRING | MF_GRAYED, ID_STATUS, &row);
+            }
             AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
 
             // GPU
@@ -489,6 +529,26 @@ impl Tray {
         }
     }
 }
+/// メニューの状態の行の、1 行あたりの最大の文字数（異常の理由を折り返す）
+const STATUS_WRAP: usize = 20;
+
+/// 長い文を、文字数で折り返す（情報は落とさない）。
+fn wrap(s: &str, width: usize) -> Vec<String> {
+    let chars: Vec<char> = s.chars().collect();
+    chars.chunks(width.max(1)).map(|c| c.iter().collect()).collect()
+}
+
+fn apply_menu_theme(t: ThemeSetting) {
+    let mode = match t {
+        ThemeSetting::System => menu_theme::Mode::FollowSystem,
+        ThemeSetting::Dark => menu_theme::Mode::Dark,
+        ThemeSetting::Light => menu_theme::Mode::Light,
+    };
+    if !menu_theme::apply(mode) {
+        tracing::warn!(?t, "メニューのテーマを設定できません（この Windows では既定の見た目のままです）");
+    }
+}
+
 unsafe fn append(menu: HMENU, flags: u32, id: usize, text: &str) {
     let w = wide(text);
     unsafe { AppendMenuW(menu, flags, id, w.as_ptr()) };
@@ -498,4 +558,19 @@ fn copy_wide(dst: &mut [u16], s: &str) {
     let w: Vec<u16> = s.encode_utf16().take(dst.len() - 1).collect();
     dst[..w.len()].copy_from_slice(&w);
     dst[w.len()] = 0;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap;
+
+    #[test]
+    fn wrap_splits_by_chars_without_losing_text() {
+        let s = "llama-server が 60 秒以内に 3 回終了しました";
+        let rows = wrap(s, 10);
+        assert!(rows.iter().all(|r| r.chars().count() <= 10));
+        assert_eq!(rows.concat(), s);
+        assert_eq!(wrap("短い", 20), vec!["短い".to_string()]);
+        assert!(wrap("", 20).is_empty());
+    }
 }

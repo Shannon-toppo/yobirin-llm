@@ -10,7 +10,7 @@ pub fn merge(latest: &Config, orig: &Config, edit: &Config) -> Config {
     macro_rules! take {
         ($($f:ident),*) => { $( if edit.$f != orig.$f { out.$f = edit.$f.clone(); } )* };
     }
-    take!(port, active_model, target, idle_timeout_sec, gpu, llama_server_path, load_timeout_sec);
+    take!(port, active_model, target, idle_timeout_sec, gpu, llama_server_path, load_timeout_sec, theme);
 
     // モデルごとのパスとコンテキスト長（プロファイルは画面では扱わないので触らない）
     for em in &edit.models {

@@ -10,7 +10,7 @@ use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
-use yobirin_core::config::{Config, GpuSelector, TargetSetting};
+use yobirin_core::config::{Config, GpuSelector, TargetSetting, ThemeSetting};
 use yobirin_core::engine::Device;
 use yobirin_platform::autostart;
 
@@ -37,7 +37,7 @@ pub fn run(config_path: PathBuf, log_dir: PathBuf) -> i32 {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)
-            .with_inner_size([600.0, 700.0])
+            .with_inner_size([600.0, 800.0])
             .with_min_inner_size([480.0, 480.0])
             .with_icon(window_icon()),
         // OpenGL（glow）だと、この PC（GPU が 3 つ）ではウィンドウが真っ白になった。原因は未確認（段階 5）。
@@ -86,6 +86,14 @@ fn list_devices_in_background(cfg: Config, log_dir: PathBuf) -> Receiver<Result<
 }
 
 /// 日本語を表示できるように、Windows のフォントを読み込む。
+fn theme_preference(t: ThemeSetting) -> egui::ThemePreference {
+    match t {
+        ThemeSetting::System => egui::ThemePreference::System,
+        ThemeSetting::Dark => egui::ThemePreference::Dark,
+        ThemeSetting::Light => egui::ThemePreference::Light,
+    }
+}
+
 /// ウィンドウのアイコン（タスクバーに出る）。トレイと同じベルを、状態の点なしで描く。
 fn window_icon() -> egui::IconData {
     const SIZE: u32 = 64;
@@ -121,6 +129,8 @@ struct SettingsApp {
     autostart_orig: bool,
     autostart: bool,
     message: Option<(bool, String)>,
+    /// いま画面に当てているテーマ（選び直したときだけ egui に伝える）
+    applied_theme: Option<ThemeSetting>,
 }
 
 impl SettingsApp {
@@ -136,6 +146,7 @@ impl SettingsApp {
             autostart_orig: a,
             autostart: a,
             message: None,
+            applied_theme: None,
         }
     }
 
@@ -186,6 +197,11 @@ impl eframe::App for SettingsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         tracing::debug!(rect = ?ui.max_rect(), frame = ctx.cumulative_frame_nr(), "settings ui");
+        // テーマは選んだらすぐこの画面に当てる（保存はまだ）。トレイのメニューには保存したときに反映される。
+        if self.applied_theme != Some(self.edit.theme) {
+            ctx.set_theme(theme_preference(self.edit.theme));
+            self.applied_theme = Some(self.edit.theme);
+        }
         match self.dev_rx.try_recv() {
             Ok(d) => self.devices = Some(d),
             Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
@@ -231,6 +247,8 @@ impl eframe::App for SettingsApp {
                 self.gpu_section(ui);
                 ui.add_space(8.0);
                 self.server_section(ui);
+                ui.add_space(8.0);
+                self.display_section(ui);
                 ui.add_space(8.0);
                 ui.checkbox(&mut self.autostart, "Windows 起動時に開始");
                 ui.add_space(8.0);
@@ -291,6 +309,19 @@ impl SettingsApp {
                 TargetSetting::Ja => "常に日本語へ訳します。",
                 TargetSetting::En => "常に英語へ訳します。",
             });
+        });
+    }
+
+    fn display_section(&mut self, ui: &mut egui::Ui) {
+        section(ui, "表示", |ui| {
+            ui.horizontal(|ui| {
+                ui.label("テーマ");
+                ui.add_space(8.0);
+                for t in ThemeSetting::ALL {
+                    ui.radio_value(&mut self.edit.theme, t, t.label());
+                }
+            });
+            ui.small("設定画面とトレイのメニューの見た目です。この画面にはすぐに反映され、トレイのメニューには保存すると反映されます。");
         });
     }
 

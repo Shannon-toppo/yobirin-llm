@@ -10,7 +10,7 @@ use std::net::TcpListener;
 pub mod job;
 pub mod win;
 pub use job::Job;
-pub use win::{attach_parent_console, autostart, open_file_dialog, wide, SingleInstance};
+pub use win::{attach_parent_console, autostart, menu_theme, open_file_dialog, wide, SingleInstance};
 
 /// コンソール画面を出さずに子プロセスを起動するための `tokio::process::Command` を作る。
 pub fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {

@@ -32,6 +32,29 @@ impl TargetSetting {
     }
 }
 
+/// 設定画面とトレイのメニューの見た目（テーマ）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeSetting {
+    /// Windows の「アプリ モード」の設定に従う
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl ThemeSetting {
+    pub const ALL: [ThemeSetting; 3] = [Self::System, Self::Dark, Self::Light];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "システム設定（既定）",
+            Self::Dark => "ダーク",
+            Self::Light => "ライト",
+        }
+    }
+}
+
 /// 使う GPU。名前で保存し、起動のたびにデバイスの一覧から ID を引き直す。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GpuSelector {
@@ -113,6 +136,8 @@ pub struct Config {
     pub load_timeout_sec: u64,
     /// 翻訳する本文と結果をログに残すか
     pub log_bodies: bool,
+    /// 設定画面とトレイのメニューのテーマ
+    pub theme: ThemeSetting,
     #[serde(rename = "models")]
     pub models: Vec<ModelDef>,
 }
@@ -129,6 +154,7 @@ impl Default for Config {
             llama_server_path: String::new(),
             load_timeout_sec: 120,
             log_bodies: false,
+            theme: ThemeSetting::System,
             models: Vec::new(),
         }
     }
@@ -331,6 +357,16 @@ mod tests {
         assert_eq!(cfg.port, 9000);
         assert_eq!(cfg.target, TargetSetting::Auto);
         assert_eq!(cfg.idle_timeout_sec, 300);
+        assert_eq!(cfg.theme, ThemeSetting::System, "theme が無い古い config.toml はシステム設定に従う");
+    }
+
+    #[test]
+    fn theme_round_trips_as_lowercase() {
+        let cfg = Config::from_toml_str("theme = \"light\"").unwrap();
+        assert_eq!(cfg.theme, ThemeSetting::Light);
+        let s = toml::to_string(&Config { theme: ThemeSetting::Dark, ..Config::default() }).unwrap();
+        assert!(s.contains("theme = \"dark\""), "{s}");
+        assert!(Config::from_toml_str("theme = \"blue\"").is_err(), "知らない値は読めないことにする");
     }
 
     #[test]

@@ -134,6 +134,55 @@ pub fn open_file_dialog(_title: &str, _filters: &[(&str, &str)], _initial: &str)
     None
 }
 
+/// Win32 のポップアップメニュー（トレイの右クリックのメニュー）の明るさ。
+pub mod menu_theme {
+    /// メニューをどちらの見た目で描くか。
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Mode {
+        /// Windows の「アプリ モード」の設定に従う
+        FollowSystem,
+        Dark,
+        Light,
+    }
+
+    /// このプロセスのメニューの見た目を決める。次に開くメニューから効く。
+    ///
+    /// uxtheme.dll の `SetPreferredAppMode`（序数 135）と `FlushMenuThemes`（序数 136）を使う。
+    /// 文書化されていない関数だが、Windows 10 1903 以降にあり、メニューを暗くしたいアプリでよく使われている。
+    /// 見つからなければ何もしない（メニューは既定の明るい見た目のまま）。
+    /// 戻り値は、設定できたか。
+    pub fn apply(mode: Mode) -> bool {
+        #[cfg(windows)]
+        unsafe {
+            use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+            type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
+            type FlushMenuThemes = unsafe extern "system" fn();
+            let lib = LoadLibraryW(super::wide("uxtheme.dll").as_ptr());
+            if lib.is_null() {
+                return false;
+            }
+            let (Some(set), Some(flush)) = (GetProcAddress(lib, 135usize as *const u8), GetProcAddress(lib, 136usize as *const u8)) else {
+                return false;
+            };
+            let set: SetPreferredAppMode = std::mem::transmute(set);
+            let flush: FlushMenuThemes = std::mem::transmute(flush);
+            // PreferredAppMode: 1 = AllowDark（システムに従う）、2 = ForceDark、3 = ForceLight
+            set(match mode {
+                Mode::FollowSystem => 1,
+                Mode::Dark => 2,
+                Mode::Light => 3,
+            });
+            flush();
+            true
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = mode;
+            false
+        }
+    }
+}
+
 /// GUI サブシステムの exe から、起動元のコンソールに出力をつなぐ（headless モード用）。
 pub fn attach_parent_console() {
     #[cfg(windows)]
