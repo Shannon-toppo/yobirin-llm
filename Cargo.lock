@@ -3700,7 +3700,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "yobirin-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "eframe",
@@ -3719,7 +3719,7 @@ dependencies = [
 
 [[package]]
 name = "yobirin-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -3730,7 +3730,7 @@ dependencies = [
 
 [[package]]
 name = "yobirin-engine-llamacpp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3742,7 +3742,7 @@ dependencies = [
 
 [[package]]
 name = "yobirin-manager"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "tokio",
@@ -3752,7 +3752,7 @@ dependencies = [
 
 [[package]]
 name = "yobirin-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "tokio",
  "windows-sys 0.61.2",
@@ -3760,7 +3760,7 @@ dependencies = [
 
 [[package]]
 name = "yobirin-proxy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "bytes",
