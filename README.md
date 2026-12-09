@@ -190,4 +190,4 @@ yobirin-llm.exe --headless --config <config.toml> --script "devices,serve"
 
 ## ライセンス
 
-MIT（予定）。モデルにはそれぞれのライセンスがあります（PLaMo Community License、Tencent HY Community License など）。
+MIT（[LICENSE](LICENSE)）。モデルにはそれぞれのライセンスがあります（PLaMo Community License、Tencent HY Community License など）。
