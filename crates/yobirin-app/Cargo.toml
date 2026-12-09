@@ -15,6 +15,7 @@ yobirin-manager.workspace = true
 yobirin-platform.workspace = true
 yobirin-proxy.workspace = true
 chrono.workspace = true
+eframe.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true

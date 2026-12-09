@@ -479,14 +479,16 @@ impl Tray {
         }
     }
 
-    /// 設定画面を開く（段階 5 で専用の画面にする。それまでは config.toml をメモ帳で開く）。
+    /// 設定画面を、別のプロセス（`--settings`）として開く。すでに開いていれば、そちらが前に出る。
     fn open_settings(&self) {
-        if let Err(e) = std::process::Command::new("notepad.exe").arg(&self.config_path).spawn() {
-            self.balloon(NotifyLevel::Error, "yobirin-llm：設定を開けません", &e.to_string());
+        let r = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe).arg("--settings").arg("--config").arg(&self.config_path).spawn()
+        });
+        if let Err(e) = r {
+            self.balloon(NotifyLevel::Error, "yobirin-llm：設定画面を開けません", &e.to_string());
         }
     }
 }
-
 unsafe fn append(menu: HMENU, flags: u32, id: usize, text: &str) {
     let w = wide(text);
     unsafe { AppendMenuW(menu, flags, id, w.as_ptr()) };

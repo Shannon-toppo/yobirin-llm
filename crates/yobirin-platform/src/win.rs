@@ -97,6 +97,43 @@ pub mod autostart {
     }
 }
 
+/// ファイルを開くダイアログ。`filters` は（表示名, パターン）の組。キャンセルなら None。
+#[cfg(windows)]
+pub fn open_file_dialog(title: &str, filters: &[(&str, &str)], initial: &str) -> Option<std::path::PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    let mut filter: Vec<u16> = Vec::new();
+    for (name, pat) in filters {
+        filter.extend(name.encode_utf16());
+        filter.push(0);
+        filter.extend(pat.encode_utf16());
+        filter.push(0);
+    }
+    filter.push(0);
+    let mut buf = vec![0u16; 2048];
+    let init: Vec<u16> = initial.encode_utf16().take(buf.len() - 1).collect();
+    buf[..init.len()].copy_from_slice(&init);
+    let t = wide(title);
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = t.as_ptr();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len])))
+}
+
+#[cfg(not(windows))]
+pub fn open_file_dialog(_title: &str, _filters: &[(&str, &str)], _initial: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
 /// GUI サブシステムの exe から、起動元のコンソールに出力をつなぐ（headless モード用）。
 pub fn attach_parent_console() {
     #[cfg(windows)]

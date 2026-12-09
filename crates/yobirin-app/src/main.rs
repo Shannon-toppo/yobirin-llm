@@ -2,6 +2,7 @@
 //!
 //! - 引数なし：トレイに常駐する（タスクバーにもコンソールにも何も出さない）
 //! - `--headless`：確認用。トレイを出さずに、ログを標準出力に出して動く
+//! - `--settings`：設定画面を開く（トレイの「設定…」から別プロセスとして起動される）
 //! - `--exit`：動いているインスタンスに終了を依頼する
 //! - `--config <path>`：設定ファイルの場所を変える（既定は `%APPDATA%\yobirin-llm\config.toml`）
 
@@ -12,6 +13,7 @@ mod headless;
 mod logging;
 mod paths;
 mod service;
+mod settings;
 mod tray;
 mod ui;
 
@@ -22,6 +24,11 @@ fn main() {
     if args.iter().any(|a| a == "--headless") {
         yobirin_platform::attach_parent_console();
         std::process::exit(headless::run(&args));
+    }
+    if args.iter().any(|a| a == "--settings") {
+        let config_path = opt(&args, "--config").map(Into::into).unwrap_or_else(paths::default_config_path);
+        logging::init_file(&paths::log_dir());
+        std::process::exit(settings::run(config_path, paths::log_dir()));
     }
     if args.iter().any(|a| a == "--exit") {
         std::process::exit(request_exit());
