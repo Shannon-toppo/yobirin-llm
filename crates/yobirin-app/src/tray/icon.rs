@@ -153,7 +153,7 @@ pub fn create_hicon(size: u32, rgba: &[u8]) -> windows_sys::Win32::UI::WindowsAn
         let color = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
         ReleaseDC(std::ptr::null_mut(), hdc);
         let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (size * size * 4) as usize);
-        for (d, s) in dst.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+        for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_chunks::<4>().0) {
             d[0] = s[2]; // B
             d[1] = s[1]; // G
             d[2] = s[0]; // R

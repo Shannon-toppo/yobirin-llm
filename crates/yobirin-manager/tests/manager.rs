@@ -77,7 +77,7 @@ impl Engine for EngineHandle {
         let die = self
             .0
             .die_while_loading
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
             .is_ok();
         let (tx, _) = watch::channel(None);
         let (stx, _) = watch::channel(false);
