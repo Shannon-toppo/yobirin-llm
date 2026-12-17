@@ -10,7 +10,7 @@ pub fn merge(latest: &Config, orig: &Config, edit: &Config) -> Config {
     macro_rules! take {
         ($($f:ident),*) => { $( if edit.$f != orig.$f { out.$f = edit.$f.clone(); } )* };
     }
-    take!(port, active_model, target, idle_timeout_sec, gpu, llama_server_path, load_timeout_sec, theme);
+    take!(port, active_model, target, idle_timeout_sec, sleep_on_idle, gpu, llama_server_path, load_timeout_sec, theme);
 
     // モデルごとのパスとコンテキスト長（プロファイルは画面では扱わないので触らない）
     for em in &edit.models {
@@ -42,6 +42,7 @@ mod tests {
         // 画面では翻訳先とモデルのパスだけを変えた
         let mut edit = orig.clone();
         edit.target = TargetSetting::En;
+        edit.sleep_on_idle = true;
         edit.models[0].path = r"E:\models\plamo.gguf".into();
         // その間に、トレイのメニューで GPU とアンロードまでの時間が変わっていた
         let mut latest = orig.clone();
@@ -51,6 +52,7 @@ mod tests {
 
         let out = merge(&latest, &orig, &edit);
         assert_eq!(out.target, TargetSetting::En, "画面で変えた項目は反映");
+        assert!(out.sleep_on_idle, "画面で変えたスリープ待機は反映");
         assert_eq!(out.models[0].path, r"E:\models\plamo.gguf");
         assert_eq!(out.gpu.as_ref().unwrap().name, "RTX 3070", "画面で変えていない項目は、読み直した値のまま");
         assert_eq!(out.idle_timeout_sec, 60);

@@ -22,17 +22,22 @@ struct FakeEngine {
     /// 次の何回の起動で「読み込み中に落ちる」か
     die_while_loading: AtomicUsize,
     ready_delay: Duration,
+    supports_sleep: bool,
     instances: Mutex<Vec<Arc<Ctl>>>,
     last_spec: Mutex<Option<LaunchSpec>>,
 }
 
 struct Ctl {
     exit: watch::Sender<Option<ExitReason>>,
+    sleep: watch::Sender<bool>,
 }
 
 impl Ctl {
     fn crash(&self) {
         let _ = self.exit.send(Some(ExitReason::Exited { code: Some(1) }));
+    }
+    fn set_sleeping(&self, v: bool) {
+        let _ = self.sleep.send(v);
     }
     fn alive(&self) -> bool {
         self.exit.borrow().is_none()
@@ -43,6 +48,7 @@ struct FakeInstance {
     ctl: Arc<Ctl>,
     engine: Arc<FakeEngine>,
     die: bool,
+    sleep_enabled: bool,
     url: String,
 }
 
@@ -71,12 +77,14 @@ impl Engine for EngineHandle {
         let die = self
             .0
             .die_while_loading
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |v| v.checked_sub(1))
             .is_ok();
         let (tx, _) = watch::channel(None);
-        let ctl = Arc::new(Ctl { exit: tx });
+        let (stx, _) = watch::channel(false);
+        let ctl = Arc::new(Ctl { exit: tx, sleep: stx });
         self.0.instances.lock().unwrap().push(ctl.clone());
-        Ok(Box::new(FakeInstance { ctl, engine: self.0.clone(), die, url: format!("http://fake/{n}") }))
+        let sleep_enabled = self.0.supports_sleep && spec.sleep_idle_secs.is_some();
+        Ok(Box::new(FakeInstance { ctl, engine: self.0.clone(), die, sleep_enabled, url: format!("http://fake/{n}") }))
     }
 }
 
@@ -101,6 +109,32 @@ impl RunningInstance for FakeInstance {
             }
             if rx.changed().await.is_err() {
                 return ExitReason::Exited { code: None };
+            }
+        }
+    }
+    fn supports_sleep(&self) -> bool {
+        self.sleep_enabled
+    }
+    fn is_sleeping(&self) -> bool {
+        self.sleep_enabled && *self.ctl.sleep.borrow()
+    }
+    async fn wait_sleep_change(&self, currently_sleeping: bool) -> Option<bool> {
+        if !self.sleep_enabled {
+            return None;
+        }
+        let mut srx = self.ctl.sleep.subscribe();
+        let mut erx = self.ctl.exit.subscribe();
+        loop {
+            if erx.borrow().is_some() {
+                return None;
+            }
+            let cur = *srx.borrow_and_update();
+            if cur != currently_sleeping {
+                return Some(cur);
+            }
+            tokio::select! {
+                r = srx.changed() => if r.is_err() { return None; },
+                _ = erx.changed() => if erx.borrow().is_some() { return None; },
             }
         }
     }
@@ -335,4 +369,63 @@ async fn shutdown_stops_instance_and_rejects_new_requests() {
     m.shutdown().await;
     assert_eq!(e.stops.load(Ordering::SeqCst), 1);
     assert!(matches!(m.acquire().await, Err(UpstreamError::ShuttingDown)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn sleep_on_idle_keeps_process_tracks_sleep_state_and_unload_now_kills_it() {
+    let mut cfg = Config::initial(Path::new("."));
+    cfg.idle_timeout_sec = 60;
+    cfg.sleep_on_idle = true;
+    let engine = Arc::new(FakeEngine { supports_sleep: true, ..Default::default() });
+    let m = ModelManager::new(cfg, Arc::new(Provider(engine.clone())));
+
+    drop(m.acquire().await.unwrap());
+    assert_eq!(engine.last_spec.lock().unwrap().as_ref().unwrap().sleep_idle_secs, Some(60));
+    assert_eq!(m.state(), ModelState::Ready);
+
+    // アイドル時間が過ぎても ModelManager 側ではプロセスを止めない
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    settle().await;
+    assert_eq!(engine.stops.load(Ordering::SeqCst), 0);
+
+    // エンジンがスリープに入ったら Sleeping 状態になる
+    let ctl = engine.instances.lock().unwrap().last().unwrap().clone();
+    ctl.set_sleeping(true);
+    settle().await;
+    assert_eq!(m.state(), ModelState::Sleeping);
+
+    // スリープ中に依頼が来たら再起動せずに枠を貸し出し、復帰後は Ready に戻る
+    let lease = m.acquire().await.unwrap();
+    assert_eq!(engine.starts.load(Ordering::SeqCst), 1, "プロセスを再起動しない");
+    assert_eq!(m.state(), ModelState::Busy);
+    ctl.set_sleeping(false);
+    settle().await;
+    assert_eq!(m.state(), ModelState::Busy, "推論中は Busy のまま");
+    drop(lease);
+    settle().await;
+    assert_eq!(m.state(), ModelState::Ready);
+
+    // 再度スリープに入ってから「今すぐアンロード」するとプロセスを完全終了する
+    ctl.set_sleeping(true);
+    settle().await;
+    assert_eq!(m.state(), ModelState::Sleeping);
+    m.command(Command::UnloadNow);
+    settle().await;
+    assert_eq!(engine.stops.load(Ordering::SeqCst), 1);
+    assert_eq!(m.state(), ModelState::Unloaded);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sleep_on_idle_falls_back_to_stop_when_engine_does_not_support_sleep() {
+    let mut cfg = Config::initial(Path::new("."));
+    cfg.idle_timeout_sec = 60;
+    cfg.sleep_on_idle = true;
+    let engine = Arc::new(FakeEngine { supports_sleep: false, ..Default::default() });
+    let m = ModelManager::new(cfg, Arc::new(Provider(engine.clone())));
+
+    drop(m.acquire().await.unwrap());
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    settle().await;
+    assert_eq!(engine.stops.load(Ordering::SeqCst), 1, "非対応エンジンなら従来どおり停止する");
+    assert_eq!(m.state(), ModelState::Unloaded);
 }

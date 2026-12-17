@@ -12,6 +12,8 @@ pub enum ModelState {
     Loading,
     /// 待機中（緑）
     Ready,
+    /// スリープ中（紫：モデルを VRAM から下ろし、プロセスを残して待機）
+    Sleeping,
     /// 推論中（青）
     Busy,
     /// 異常（赤）。自動では再開しない。
@@ -24,6 +26,7 @@ impl ModelState {
             Self::Unloaded => "未ロード",
             Self::Loading => "ロード中",
             Self::Ready => "待機中",
+            Self::Sleeping => "スリープ中",
             Self::Busy => "推論中",
             Self::Failed(_) => "異常",
         }

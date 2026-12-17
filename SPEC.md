@@ -169,12 +169,12 @@ repeat_penalty = 1.05
 
 ### 3.4 モデルのライフサイクル（ModelManager）
 
-状態：`Unloaded`（未ロード）→ `Loading`（ロード中）→ `Ready`（待機中）⇄ `Busy`（推論中）、および `Failed`（異常）。
+状態：`Unloaded`（未ロード）→ `Loading`（ロード中）→ `Ready`（待機中）⇄ `Busy`（推論中）、`Sleeping`（スリープ中）、および `Failed`（異常）。
 
 - **読み込み**：`Unloaded` のときに依頼が来たら、エンジンでインスタンスを起動し、`wait_ready` で準備完了を待つ。読み込み中に届いた依頼は、同じ 1 回の読み込みの完了を待つ（読み込みは 1 回だけ）。
 - **同時実行**：llama-server は `-np 1` で起動する。推論の枠は 1 つで、2 つ目以降の依頼は届いた順に待たせる。
-- **アンロード**：最後の Lease が返ってから `idle_timeout` が経過し、その間に依頼が来なければ、インスタンスを停止する（プロセスごと終了）。`idle_timeout = 0` なら下ろさない。推論中は下ろさない。
-- **今すぐアンロード**：推論中なら、それが終わってから下ろす。待っている依頼があれば、それも処理してから下ろす。
+- **アンロード**：最後の Lease が返ってから `idle_timeout` が経過し、その間に依頼が来なければ、インスタンスを停止する（プロセスごと終了）。`idle_timeout = 0` なら下ろさない。推論中は下ろさない。`sleep_on_idle = true`（既定は `false`）のときは、プロセスを終了せずエンジン側のスリープ機能（`--sleep-idle-seconds`）でモデル本体のみ VRAM から解放して `Sleeping` に遷移し、次の依頼で高速に復帰する。
+- **今すぐアンロード**：推論中なら、それが終わってから下ろす。待っている依頼があれば、それも処理してから下ろす。`Sleeping` 中に押した場合もプロセスごと終了して `Unloaded` にする。
 - **モデルや GPU の変更**：処理中の依頼が終わってからインスタンスを停止し、`Unloaded` にする。新しい設定で読み込むのは次の依頼が来たとき。
 - **異常終了**
   - 推論中なら、その依頼には 502 を返して `Unloaded` にする。次の依頼で起動し直す。
@@ -186,12 +186,12 @@ repeat_penalty = 1.05
 - **実行ファイル**：設定の `llama_server_path` を使う。空なら PATH から探す。PLaMo 3 には新しいビルドが必要（b8826 は非対応、b13083 で動作を確認）。標準は CUDA 12.4 版（[段階 0 の結果](docs/stage0-results.md)）。
 - **GPU の一覧**：`llama-server --list-devices` の出力を読み取る。行の形式は ` <ID>: <名前> (<合計> MiB, <空き> MiB free)` で、ID の前半（`CUDA` か `Vulkan` か）からバックエンドを判断する。CUDA の場合は、`nvidia-smi --query-gpu=name,uuid,pci.bus_id --format=csv` があれば、それで UUID を補う。
 - **GPU の選択の保存**：設定には GPU の**名前**を保存する（同じ名前の GPU が複数ある場合は、名前と何番目か）。起動のたびに一覧から ID を引き直す。保存した GPU が見つからなければ `Failed` にして通知する（勝手に別の GPU を使わない）。
-- **起動引数**：`-m <path> --host 127.0.0.1 --port <空きポート> -c <ctx_size> -np 1 -ngl 999 --device <ID> <extra_args…>`
+- **起動引数**：`-m <path> --host 127.0.0.1 --port <空きポート> -c <ctx_size> -np 1 -ngl 999 --device <ID>` に加え、`--help` で対応を確認した高速化フラグ（`-fit off`、`-lm none`、`--no-warmup`、`--cache-ram 0`、`-ctxcp 0`、`--no-ui`、`--threads-http 2`、`-sm none`、`--no-mmproj-auto`、および `sleep_on_idle = true` 時の `--sleep-idle-seconds <秒>`）を、`extra_args` で上書きされていない範囲で付与する。
 - **環境変数**
   - CUDA：`CUDA_DEVICE_ORDER=PCI_BUS_ID`、`CUDA_VISIBLE_DEVICES=<UUID>`、`GGML_VK_VISIBLE_DEVICES=-1`（CUDA から隠した GPU を Vulkan 経由で拾わないための保険。段階 0 で Ollama がそうなった）。CUDA_VISIBLE_DEVICES で 1 枚に絞ると、llama-server からは `CUDA0` しか見えなくなるため、`--device CUDA0` を指定する。
   - Vulkan：`GGML_VK_VISIBLE_DEVICES=<index>`。`--device` も同じように付け直す。
-- **プロセスの生成**：`CREATE_NO_WINDOW` を付け、ジョブオブジェクト（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）に入れる。標準出力と標準エラーはログファイル（`llama-server-YYYYMMDD.log`）に流す。
-- **準備完了の判定**：`GET /health` が 200 を返したら準備完了。503 の間は待ち続ける。起動のタイムアウトは 120 秒（設定で変更可）。
+- **プロセスの生成**：`CREATE_NO_WINDOW` を付け、ジョブオブジェクト（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）に入れる。標準出力と標準エラーはパイプ経由でログファイル（`llama-server-YYYYMMDD.log`）に流しつつ、リッスン開始とスリープ遷移を検知する。
+- **準備完了の判定**：ログのリッスン開始行を検知してから `GET /health` が 200 を返すことを確認する（ログが出ない場合の保険として短タイムアウトのポーリングも併用）。503 の間は待ち続ける。起動のタイムアウトは 120 秒（設定で変更可）。
 - **空きポート**：`127.0.0.1:0` に一時的に bind して、OS が割り当てたポート番号を取る。起動に失敗したら、別のポートで 1 回だけやり直す。
 
 ### 3.6 トレイ
@@ -199,7 +199,7 @@ repeat_penalty = 1.05
 （段階 4 で変更：`tray-icon` + `muda` ではなく Win32 の `Shell_NotifyIconW` で直接作る。トレイ通知を出すため。また `yobirin-llm --exit` で、動いているインスタンスに終了を依頼できる）
 
 - 起動時はトレイにだけ常駐し、タスクバーにもコンソールにも何も出さない（`#![windows_subsystem = "windows"]`）。
-- **アイコン**：1 つの絵柄の右下に、状態を表す色の点を重ねる。灰＝未ロード、黄＝ロード中、緑＝待機中、青＝推論中、赤＝異常。ツールチップは状態表示の行と同じ文。
+- **アイコン**：1 つの絵柄の右下に、状態を表す色の点を重ねる。灰＝未ロード、黄＝ロード中、緑＝待機中、紫＝スリープ中、青＝推論中、赤＝異常。ツールチップは状態表示の行と同じ文。
 - **メニュー**
 
 ```

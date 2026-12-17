@@ -11,6 +11,7 @@ pub fn dot_color(state: &ModelState) -> [u8; 3] {
         ModelState::Unloaded => [0x9A, 0xA0, 0xA6], // 灰
         ModelState::Loading => [0xF4, 0xB4, 0x00],  // 黄
         ModelState::Ready => [0x34, 0xA8, 0x53],    // 緑
+        ModelState::Sleeping => [0xA1, 0x42, 0xF4], // 紫
         ModelState::Busy => [0x42, 0x85, 0xF4],     // 青
         ModelState::Failed(_) => [0xEA, 0x43, 0x35], // 赤
     }
@@ -152,7 +153,7 @@ pub fn create_hicon(size: u32, rgba: &[u8]) -> windows_sys::Win32::UI::WindowsAn
         let color = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
         ReleaseDC(std::ptr::null_mut(), hdc);
         let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (size * size * 4) as usize);
-        for (d, s) in dst.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+        for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_chunks::<4>().0) {
             d[0] = s[2]; // B
             d[1] = s[1]; // G
             d[2] = s[0]; // R
