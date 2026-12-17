@@ -47,6 +47,8 @@ pub struct LaunchSpec {
     pub extra_args: Vec<String>,
     /// 準備完了を待つ上限
     pub load_timeout: Duration,
+    /// アイドル時にエンジン側でスリープさせる秒数（None ならプロセス終了型）
+    pub sleep_idle_secs: Option<u64>,
 }
 
 /// インスタンスの終わり方。
@@ -97,6 +99,18 @@ pub trait RunningInstance: Send + Sync {
     async fn wait_ready(&self) -> Result<(), EngineError>;
     /// インスタンスが終了するまで待つ（異常終了の検知に使う）
     async fn wait_exit(&self) -> ExitReason;
+    /// エンジン自身がアイドル時のスリープ（VRAM 解放・プロセス維持）を管理しているか
+    fn supports_sleep(&self) -> bool {
+        false
+    }
+    /// 現在スリープ状態か
+    fn is_sleeping(&self) -> bool {
+        false
+    }
+    /// スリープ状態が `currently_sleeping` から変わるまで待つ。非対応または終了時は None。
+    async fn wait_sleep_change(&self, _currently_sleeping: bool) -> Option<bool> {
+        None
+    }
     /// 止めて、終了を確認する
     async fn stop(&self, grace: Duration) -> Result<(), EngineError>;
 }

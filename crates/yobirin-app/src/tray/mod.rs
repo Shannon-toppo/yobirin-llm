@@ -71,6 +71,7 @@ enum ModelStateKey {
     Unloaded,
     Loading,
     Ready,
+    Sleeping,
     Busy,
     Failed,
 }
@@ -80,6 +81,7 @@ fn key(s: &ModelState) -> ModelStateKey {
         ModelState::Unloaded => ModelStateKey::Unloaded,
         ModelState::Loading => ModelStateKey::Loading,
         ModelState::Ready => ModelStateKey::Ready,
+        ModelState::Sleeping => ModelStateKey::Sleeping,
         ModelState::Busy => ModelStateKey::Busy,
         ModelState::Failed(_) => ModelStateKey::Failed,
     }
@@ -135,6 +137,7 @@ pub fn run(args: TrayArgs) -> i32 {
             ModelState::Unloaded,
             ModelState::Loading,
             ModelState::Ready,
+            ModelState::Sleeping,
             ModelState::Busy,
             ModelState::Failed(String::new()),
         ]
@@ -460,7 +463,7 @@ impl Tray {
             CheckMenuRadioItem(idle, ID_IDLE_BASE as u32, last as u32, checked as u32, MF_BYCOMMAND);
             append(m, MF_POPUP, idle as usize, "アンロードまで");
 
-            let loaded = matches!(self.snap.state, ModelState::Ready | ModelState::Busy | ModelState::Loading);
+            let loaded = matches!(self.snap.state, ModelState::Ready | ModelState::Sleeping | ModelState::Busy | ModelState::Loading);
             append(m, MF_STRING | if loaded { 0 } else { MF_GRAYED }, ID_UNLOAD, "今すぐアンロード");
             if matches!(self.snap.state, ModelState::Failed(_)) || self.snap.proxy_error.is_some() {
                 append(m, MF_STRING, ID_RETRY, "再試行");

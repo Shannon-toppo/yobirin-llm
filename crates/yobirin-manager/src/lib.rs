@@ -70,6 +70,8 @@ struct Loaded {
     id: u64,
     inst: Arc<dyn RunningInstance>,
     model: Arc<ModelDef>,
+    /// アイドル時のスリープ（VRAM 解放・プロセス維持）をエンジン側が管理しているか
+    sleep_managed: bool,
 }
 
 impl ModelManager {
@@ -204,8 +206,13 @@ struct SlotGuard {
 impl Drop for SlotGuard {
     fn drop(&mut self) {
         let mut st = self.inner.st.lock().unwrap();
-        if matches!(&st.phase, Phase::Ready(l) if l.id == self.inst_id) {
-            self.inner.set_state(ModelState::Ready);
+        if let Phase::Ready(l) = &st.phase && l.id == self.inst_id {
+            let next = if l.sleep_managed && l.inst.is_sleeping() {
+                ModelState::Sleeping
+            } else {
+                ModelState::Ready
+            };
+            self.inner.set_state(next);
             self.inner.schedule_idle(&mut st);
         }
         // 枠（_permit）はこの後に返る
@@ -274,12 +281,14 @@ impl Inner {
             Ok(d) => d,
             Err(e) => return Err(self.fail(e)),
         };
+        let sleep_idle_secs = (cfg.sleep_on_idle && cfg.idle_timeout_sec > 0).then_some(cfg.idle_timeout_sec);
         let spec = LaunchSpec {
             model_path: model.path.clone().into(),
             ctx_size: model.ctx_size,
             device,
             extra_args: model.extra_args.clone(),
             load_timeout: Duration::from_secs(cfg.load_timeout_sec.max(1)),
+            sleep_idle_secs,
         };
 
         // 読み込み中に落ちたら 1 回だけやり直す（空きポートを他に取られた場合など）
@@ -291,15 +300,19 @@ impl Inner {
             };
             match inst.wait_ready().await {
                 Ok(()) => {
+                    let sleep_managed = sleep_idle_secs.is_some() && inst.supports_sleep();
                     let loaded = {
                         let mut st = self.st.lock().unwrap();
                         let id = st.next_id;
                         st.next_id += 1;
-                        let l = Loaded { id, inst: inst.clone(), model: Arc::new(model.clone()) };
+                        let l = Loaded { id, inst: inst.clone(), model: Arc::new(model.clone()), sleep_managed };
                         st.phase = Phase::Ready(l.clone());
                         l
                     };
                     self.watch_exit(loaded.clone());
+                    if sleep_managed {
+                        self.watch_sleep(loaded.clone());
+                    }
                     self.set_state(ModelState::Ready);
                     return Ok(loaded);
                 }
@@ -351,11 +364,31 @@ impl Inner {
         });
     }
 
+    /// インスタンスのスリープ遷移を監視して状態に反映する。
+    fn watch_sleep(self: &Arc<Self>, loaded: Loaded) {
+        let inner = self.clone();
+        tokio::spawn(async move {
+            let mut sleeping = loaded.inst.is_sleeping();
+            while let Some(next) = loaded.inst.wait_sleep_change(sleeping).await {
+                sleeping = next;
+                let st = inner.st.lock().unwrap();
+                if !matches!(&st.phase, Phase::Ready(l) if l.id == loaded.id) {
+                    return;
+                }
+                if inner.slot.available_permits() > 0 {
+                    let state = if sleeping { ModelState::Sleeping } else { ModelState::Ready };
+                    drop(st);
+                    inner.set_state(state);
+                }
+            }
+        });
+    }
+
     /// アイドルタイマーを（設定し直して）始める。st のロックを持って呼ぶ。
     fn schedule_idle(self: &Arc<Self>, st: &mut St) {
         st.idle_gen += 1;
         let secs = st.config.idle_timeout_sec;
-        if secs == 0 || !matches!(st.phase, Phase::Ready(_)) {
+        if secs == 0 || !matches!(&st.phase, Phase::Ready(l) if !l.sleep_managed) {
             return;
         }
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };

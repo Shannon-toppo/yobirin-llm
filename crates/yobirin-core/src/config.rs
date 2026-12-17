@@ -128,6 +128,8 @@ pub struct Config {
     pub target: TargetSetting,
     /// 最後の応答からアンロードまでの秒数。0 なら常駐。
     pub idle_timeout_sec: u64,
+    /// アイドル時にプロセスを残してモデル本体だけ VRAM から下ろし、高速復帰するか（既定 false）
+    pub sleep_on_idle: bool,
     /// 使う GPU。None なら最初に見つかった GPU。
     pub gpu: Option<GpuSelector>,
     /// llama-server.exe のパス。空なら PATH から探す。
@@ -150,6 +152,7 @@ impl Default for Config {
             active_model: "plamo-3-translate-2b".into(),
             target: TargetSetting::Auto,
             idle_timeout_sec: 300,
+            sleep_on_idle: false,
             gpu: None,
             llama_server_path: String::new(),
             load_timeout_sec: 120,
@@ -307,8 +310,10 @@ impl Config {
                 &c.llama_server_path,
             )
         }
+        let sleep_changed = self.sleep_on_idle != new.sleep_on_idle
+            || ((self.sleep_on_idle || new.sleep_on_idle) && self.idle_timeout_sec != new.idle_timeout_sec);
         ConfigChange {
-            restart_engine: launch(self) != launch(new),
+            restart_engine: launch(self) != launch(new) || sleep_changed,
             restart_proxy: self.port != new.port,
             idle_timeout: self.idle_timeout_sec != new.idle_timeout_sec,
         }
@@ -357,6 +362,7 @@ mod tests {
         assert_eq!(cfg.port, 9000);
         assert_eq!(cfg.target, TargetSetting::Auto);
         assert_eq!(cfg.idle_timeout_sec, 300);
+        assert!(!cfg.sleep_on_idle, "sleep_on_idle が無い古い config.toml は既定でオフ");
         assert_eq!(cfg.theme, ThemeSetting::System, "theme が無い古い config.toml はシステム設定に従う");
     }
 
@@ -439,6 +445,15 @@ target_lang = "{target_code}"
         b.idle_timeout_sec = 0;
         let d = a.diff(&b);
         assert!(d.restart_proxy && d.idle_timeout && !d.restart_engine);
+
+        // スリープ待機を切り替えたとき、またはスリープ待機中にアイドル時間を変えたときは再起動が必要
+        let mut b = a.clone();
+        b.sleep_on_idle = true;
+        assert!(a.diff(&b).restart_engine);
+
+        let mut c = b.clone();
+        c.idle_timeout_sec = 60;
+        assert!(b.diff(&c).restart_engine && b.diff(&c).idle_timeout);
     }
 
     #[test]

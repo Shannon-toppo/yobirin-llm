@@ -252,7 +252,7 @@ impl eframe::App for SettingsApp {
                 ui.add_space(8.0);
                 ui.checkbox(&mut self.autostart, "Windows 起動時に開始");
                 ui.add_space(8.0);
-                ui.small("※ モデル・GPU・パス・コンテキスト長を変えると、処理中の翻訳が終わってから止め、次の依頼で読み込み直します。翻訳先とアンロードまでの時間は、すぐに反映されます。");
+                ui.small("※ モデル・GPU・パス・コンテキスト長・スリープ待機を変えると、処理中の翻訳が終わってから止め、次の依頼で読み込み直します。翻訳先とアンロードまでの時間（スリープ待機オフ時）は、すぐに反映されます。");
             });
         });
     }
@@ -376,6 +376,13 @@ impl SettingsApp {
                     }
                     ui.label(if self.edit.idle_timeout_sec == 0 { "（常駐させたまま）" } else { "使わない時間が続いたら VRAM から下ろす" });
                 });
+                ui.end_row();
+
+                ui.label("スリープ待機");
+                ui.checkbox(&mut self.edit.sleep_on_idle, "プロセスを残して高速復帰する");
+                ui.end_row();
+                ui.label("");
+                ui.small("オンにすると、アイドル時にモデル本体だけ VRAM から下ろしてプロセスを残し、次の読み込みを速くします（待機中も VRAM 約 200 MB・RAM 約 400 MB を使用。「今すぐアンロード」で完全に終了できます）。");
                 ui.end_row();
             });
         });

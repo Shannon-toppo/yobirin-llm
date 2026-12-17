@@ -11,6 +11,7 @@ pub fn dot_color(state: &ModelState) -> [u8; 3] {
         ModelState::Unloaded => [0x9A, 0xA0, 0xA6], // 灰
         ModelState::Loading => [0xF4, 0xB4, 0x00],  // 黄
         ModelState::Ready => [0x34, 0xA8, 0x53],    // 緑
+        ModelState::Sleeping => [0xA1, 0x42, 0xF4], // 紫
         ModelState::Busy => [0x42, 0x85, 0xF4],     // 青
         ModelState::Failed(_) => [0xEA, 0x43, 0x35], // 赤
     }

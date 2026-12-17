@@ -56,7 +56,10 @@ async fn main(args: &[String]) -> Result<(), String> {
     if let Some(idle) = opt(args, "--idle") {
         cfg.idle_timeout_sec = idle.parse().map_err(|_| "--idle は秒数で指定してください")?;
     }
-    tracing::info!(config = %config_path.display(), model = %cfg.active_model, idle = cfg.idle_timeout_sec, "headless モードで起動します");
+    if args.iter().any(|a| a == "--sleep") {
+        cfg.sleep_on_idle = true;
+    }
+    tracing::info!(config = %config_path.display(), model = %cfg.active_model, idle = cfg.idle_timeout_sec, sleep = cfg.sleep_on_idle, "headless モードで起動します");
 
     let job = Arc::new(yobirin_platform::Job::new_kill_on_close().map_err(|e| format!("ジョブオブジェクトを作れません: {e}"))?);
     let engines = Arc::new(Engines { log_dir: paths::log_dir(), job });
